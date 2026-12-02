@@ -10,6 +10,12 @@ I built a Cisco IOS lab that connects two customer autonomous systems through a 
 
 The provider core has MPLS enabled on its transit links. Both customers share the IPv4 routing table. This build has no customer VRFs or VPNv4 MP-BGP. End-to-end label forwarding is pending verification.
 
+## Skills demonstrated
+
+- Designed a two-site IPv4 WAN using eBGP at the customer edges, loopback-based iBGP, and OSPF Area 0.
+- Configured 802.1Q trunks, six router-on-a-stick gateways, DHCP pools, and NAT overload at the internet edge.
+- Troubleshot return routing with source-specific pings, prefix lists, and IOS route-table output.
+
 ## Topology
 
 ![Lab topology showing the provider core, both customer sites, and all VLAN endpoints](docs/images/lab-topology.png)
