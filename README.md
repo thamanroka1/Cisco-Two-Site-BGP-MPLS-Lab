@@ -6,9 +6,14 @@ I built a Cisco IOS lab that connects two customer autonomous systems through a 
 
 **Verified outcome:** Windows clients on VLAN 10 at both sites reached `8.8.8.8` with **0% packet loss**. A separate router-to-router test verified IP reachability between the customer LAN gateways before the VLAN subinterfaces were deployed.
 
-[Topology](#topology) · [Routing and packet flow](#routing-and-packet-flow) · [Configuration](#configuration-excerpts) · [Test results](#test-results) · [Troubleshooting](#troubleshooting)
+[Topology](#topology) · [Device inventory](#device-and-software-inventory) · [Routing and packet flow](#routing-and-packet-flow) · [Configuration](#configuration-excerpts) · [Test results](#test-results) · [Troubleshooting](#troubleshooting)
 
 ## Topology
+
+![Lab topology showing the provider core, both customer sites, and all VLAN endpoints](docs/images/lab-topology.png)
+
+<details>
+<summary>View logical routing diagram</summary>
 
 ```mermaid
 flowchart TD
@@ -26,6 +31,38 @@ flowchart TD
 | Customer edge | R4 and R5 | Route between local VLANs, serve DHCP, and originate the site prefixes into eBGP |
 | Provider edge | R1 and R3 | Learn customer routes over eBGP and exchange them through loopback-based iBGP in AS 500 |
 | Provider core | R2 | Transit router with the internet uplink shown in the topology. R1 observed an OSPF external default via R2 |
+
+</details>
+
+## Device and software inventory
+
+**Lab footprint:** 5 virtual routers, 2 Layer 2 switches, 8 Windows VMs, and 1 internet uplink.
+
+| Device | Platform | Role and connections |
+| --- | --- | --- |
+| R1 (PE1) | Cisco IOSv 15.9 | AS 500 provider edge. Gi0/0 to R2, Gi0/1 to R4, Loopback1 `1.1.1.1` for iBGP |
+| R2 (P) | Virtual router, image version unverified | Provider transit and internet edge. Gi0/0 to R1, Gi0/1 to R3, Gi0/2 to the Net cloud |
+| R3 (PE2) | Cisco IOSv 15.9 | AS 500 provider edge. Gi0/0 to R2, Gi0/1 to R5, Loopback1 `3.3.3.3` for iBGP |
+| R4 (CE1) | Cisco IOSv 15.9 | Customer B, AS 100. Gi0/0 to R1, Gi0/1 trunk to S6. Gateway and DHCP for VLANs 10, 20, and 30 |
+| R5 (CE2) | Cisco IOSv 15.9 | Customer A, AS 200. Gi0/0 to R3, Gi0/1 trunk to S7. Gateway and DHCP for VLANs 10, 20, and 30 |
+| S6 (Switch6) | Cisco IOSv Layer 2, IOS 15.2 | Customer B access switch. Gi0/0 trunk to R4 |
+| S7 (Switch7) | Cisco IOSv Layer 2, IOS 15.2 | Customer A access switch. Gi0/0 trunk to R5 |
+| Net cloud | Virtual network uplink | Internet-facing connection from R2 Gi0/2 |
+
+### Windows endpoints
+
+| Site | VM label | VLAN | Switch port |
+| --- | --- | --- | --- |
+| Customer B | Win8 | 10 | S6 Gi0/1 |
+| Customer B | Win9 | 20 | S6 Gi0/2 |
+| Customer B | Win10 | 20 | S6 Gi0/3 |
+| Customer B | Win14 | 30 | S6 Gi1/0 |
+| Customer A | Win15 | 10 | S7 Gi1/0 |
+| Customer A | Win12 | 20 | S7 Gi0/2 |
+| Customer A | Win13 | 20 | S7 Gi0/3 |
+| Customer A | Win11 | 30 | S7 Gi0/1 |
+
+The client names are topology labels. The evidence shows QEMU consoles and MobaXterm terminals running Windows `ping` and `ipconfig` for Win8 and Win15.
 
 ## VLAN addressing
 
@@ -83,6 +120,10 @@ router ospf 1
 ```
 
 ## Test results
+
+![Win15 and Win8 VLAN 10 connectivity tests showing four ping replies each and matching IPv4 gateways](docs/images/vlan10-connectivity.png)
+
+*Win15 (left) and Win8 (right) each received four replies from 8.8.8.8 with zero packet loss. The terminal output also shows each client's IPv4 address and default gateway.*
 
 | Test | Source | Destination | Result |
 | --- | --- | --- | --- |
