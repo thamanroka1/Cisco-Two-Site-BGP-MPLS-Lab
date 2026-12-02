@@ -1,4 +1,4 @@
-# Cisco Two-Site WAN Lab
+# Cisco Two-Site BGP and OSPF WAN Lab
 
 **BGP routing · OSPF Area 0 · MPLS-enabled core links · 802.1Q VLANs · DHCP**
 
@@ -7,6 +7,8 @@ I built a Cisco IOS lab that connects two customer autonomous systems through a 
 **Verified outcome:** Windows clients on VLAN 10 at both sites reached `8.8.8.8` with **0% packet loss**. A separate router-to-router test verified IP reachability between the customer LAN gateways before the VLAN subinterfaces were deployed.
 
 [Topology](#topology) · [Device inventory](#device-and-software-inventory) · [Routing and packet flow](#routing-and-packet-flow) · [Configurations](#device-configurations) · [Test results](#test-results) · [Troubleshooting](#troubleshooting)
+
+The provider core has MPLS enabled on its transit links. Both customers share the IPv4 routing table. This build has no customer VRFs or VPNv4 MP-BGP. End-to-end label forwarding is pending verification.
 
 ## Topology
 
@@ -134,6 +136,8 @@ router ospf 1
 ```
 
 ## Test results
+
+[Captured IOS route output](verification/ios-route-output.txt) includes the R1 default and R2’s return route for Customer B. [Proposed fixes and validation](docs/lab-validation.md) covers return routing, the LDP router ID, routing and management hardening, and the remaining tests.
 
 ![Win15 and Win8 VLAN 10 connectivity tests showing four ping replies each and matching IPv4 gateways](docs/images/vlan10-connectivity.png)
 
