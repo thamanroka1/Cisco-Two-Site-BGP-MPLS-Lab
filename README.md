@@ -1,43 +1,53 @@
-# Cisco Two-Site WAN Lab | BGP, OSPF, MPLS, VLANs and DHCP
+# Cisco Two-Site WAN Lab
 
-A Cisco IOS lab connecting two customer networks through a three-router provider core. The lab combines eBGP at the customer edges, loopback-based iBGP between provider edges, OSPF in Area 0, and local DHCP on 802.1Q router subinterfaces. Windows test clients on both sites reached the internet from VLAN 10 with zero packet loss.
+**BGP routing · OSPF Area 0 · MPLS-enabled core links · 802.1Q VLANs · DHCP**
+
+I built a Cisco IOS lab that connects two customer autonomous systems through a simulated service-provider network. I configured six VLAN gateways, advertised customer LAN prefixes with BGP, and used source-specific tests to troubleshoot internet reachability.
+
+**Verified outcome:** Windows clients on VLAN 10 at both sites reached `8.8.8.8` with **0% packet loss**. A separate router-to-router test verified IP reachability between the customer LAN gateways before the VLAN subinterfaces were deployed.
+
+[Topology](#topology) · [Routing and packet flow](#routing-and-packet-flow) · [Configuration](#configuration-excerpts) · [Test results](#test-results) · [Troubleshooting](#troubleshooting)
 
 ## Topology
 
 ```mermaid
 flowchart TD
-    B["Customer B · R4 / S6 · AS 100"] ---|"eBGP · 10.1.1.0/24"| R1["R1 · PE1 · 1.1.1.1"]
-    R1 ---|"OSPF · 11.1.1.0/24"| R2["R2 · Provider core"]
-    R2 ---|"OSPF · 12.1.1.0/24"| R3["R3 · PE2 · 3.3.3.3"]
-    R1 -. "iBGP · AS 500" .- R3
-    R3 ---|"eBGP · 13.1.1.0/24"| A["Customer A · R5 / S7 · AS 200"]
-    R2 --- NET["Internet uplink"]
+    CE1["Customer B · R4 + S6 · AS 100"] ---|"eBGP · 10.1.1.0/24"| PE1["R1 · PE1 · Loopback 1.1.1.1"]
+    PE1 ---|"11.1.1.0/24"| P["R2 · Provider core"]
+    P ---|"12.1.1.0/24"| PE2["R3 · PE2 · Loopback 3.3.3.3"]
+    PE1 -. "Loopback iBGP · AS 500" .- PE2
+    PE2 ---|"eBGP · 13.1.1.0/24"| CE2["Customer A · R5 + S7 · AS 200"]
+    P --- NET["Internet uplink"]
 ```
 
-MPLS is enabled on the core-facing interfaces shown in the R1 and R3 configurations. The available evidence verifies IP connectivity. R2's configuration and MPLS label forwarding output were unavailable for verification.
+| Layer | Devices | Role |
+| --- | --- | --- |
+| Access | S6 and S7 | Assign Windows clients to VLANs 10, 20, or 30 and carry those VLANs over 802.1Q trunks |
+| Customer edge | R4 and R5 | Route between local VLANs, serve DHCP, and originate the site prefixes into eBGP |
+| Provider edge | R1 and R3 | Learn customer routes over eBGP and exchange them through loopback-based iBGP in AS 500 |
+| Provider core | R2 | Transit router with the internet uplink shown in the topology. R1 observed an OSPF external default via R2 |
 
 ## VLAN addressing
 
-Each gateway uses a /24 mask. The customer routers reserve addresses .1 through .20 in each subnet and provide DNS servers 8.8.8.8 and 8.8.4.4 via DHCP.
+| VLAN | Customer B subnet | R4 gateway | Customer A subnet | R5 gateway |
+| --- | --- | --- | --- | --- |
+| 10 | `192.168.101.0/24` | `192.168.101.1` | `192.168.2.0/24` | `192.168.2.1` |
+| 20 | `192.168.10.0/24` | `192.168.10.1` | `192.168.20.0/24` | `192.168.20.1` |
+| 30 | `192.168.30.0/24` | `192.168.30.1` | `192.168.40.0/24` | `192.168.40.1` |
 
-| VLAN | Customer B gateway (R4) | Customer A gateway (R5) |
-| --- | --- | --- |
-| 10 | 192.168.101.1 | 192.168.2.1 |
-| 20 | 192.168.10.1 | 192.168.20.1 |
-| 30 | 192.168.30.1 | 192.168.40.1 |
+R4 and R5 reserve `.1` through `.20` in each pool and distribute `8.8.8.8` and `8.8.4.4` as DNS resolvers.
 
-## DHCP and forwarding
+## Routing and packet flow
 
-1. The Windows client broadcasts a DHCP Discover on its access VLAN. S6 or S7 forwards it over the 802.1Q trunk to the customer router.
-2. R4 or R5 selects the pool for the receiving subinterface. The Discover, Offer, Request and ACK exchange supplies an IPv4 address, mask, default gateway and DNS settings.
-3. Traffic to a remote subnet goes to the local VLAN gateway. R4 and R5 advertise their site prefixes over eBGP. R1 and R3 exchange the customer routes over iBGP, using OSPF for loopback reachability.
-4. For internet traffic, R1's routing table showed an OSPF external default via R2 at 11.1.1.2. Both provider edges configure BGP default origination with `network 0.0.0.0`. The `INTERNET-RETURN` route map selects customer prefixes for redistribution from BGP into OSPF.
+1. **Address assignment.** A Windows client sends a DHCP Discover on its access port. The switch carries it over the VLAN trunk. The local router selects the pool using the receiving subinterface and completes the Discover, Offer, Request, and ACK exchange.
+2. **Site-to-site forwarding.** A client sends traffic for a remote site to its local gateway. The customer edge learns remote prefixes from its provider edge. R1 and R3 use OSPF Area 0 for loopback reachability and `next-hop-self` on their iBGP sessions so the receiving provider edge can resolve the BGP next hop through the core.
+3. **Internet egress and return.** R1 learned `0.0.0.0/0` via OSPF as an external type 2 route with next hop `11.1.1.2`. The provider edges configure `network 0.0.0.0` under BGP to originate a default when a matching route is present. The `INTERNET-RETURN` route map selects which customer prefixes are redistributed from BGP into OSPF for the return direction.
 
 ## Configuration excerpts
 
 **R4 — VLAN 10 gateway and DHCP**
 
-```text
+```cisco
 interface GigabitEthernet0/1.10
  encapsulation dot1Q 10
  ip address 192.168.101.1 255.255.255.0
@@ -55,7 +65,7 @@ router bgp 100
 
 **R1 — iBGP and selective redistribution**
 
-```text
+```cisco
 router bgp 500
  neighbor 3.3.3.3 remote-as 500
  neighbor 3.3.3.3 update-source Loopback1
@@ -72,23 +82,31 @@ router ospf 1
  distribute-list prefix OSPF-IN in
 ```
 
+## Test results
+
+| Test | Source | Destination | Result |
+| --- | --- | --- | --- |
+| Customer B VLAN 10 client | Win8 · `192.168.101.21` | `8.8.8.8` | **4/4 replies**, 25 ms average |
+| Customer A VLAN 10 client | Win15 · `192.168.2.21` | `8.8.8.8` | **4/4 replies**, 25 ms average |
+| Inter-site gateway ping before VLAN migration | R4 · `192.168.101.1` | R5 · `192.168.2.1` | **5/5 replies**, 10 ms average |
+| Unsourced router pings | R4 and R5 | `8.8.8.8` | **0/5 replies** on each router |
+
+The Windows `ipconfig` output shows the expected VLAN 10 addresses and gateways. DHCP lease records, post-migration inter-site client tests, and internet tests from VLANs 20 and 30 remain unverified. The captured R1 and R3 configs show `mpls ip` on their core-facing links. End-to-end LDP adjacency and label forwarding remain unverified.
+
+## Troubleshooting
+
+- **LAN-sourced pings succeeded while unsourced pings failed.** The tests used different source selection. Troubleshoot by comparing the selected source address against upstream return routes and NAT coverage. R2's configuration was unavailable, so the failure's exact cause is unconfirmed.
+- **The original prefix-list sequence was occupied.** IOS rejected removal by sequence number alone. I added the corrected entry at sequence 15, then removed sequence 10 by specifying the full original entry.
+- **The provider edge snapshots show a prefix mismatch.** R1's `INTERNET-RETURN` list includes `192.168.101.0/24`. R3's captured list still contains `192.168.1.0/24`. The captured lists also omit both sites' VLAN 20 and 30 prefixes. Check the effective return routes on R2 when validating those VLANs.
+
+| What to inspect | Verification commands |
+| --- | --- |
+| VLAN access and trunks | `show vlan brief`, `show interfaces trunk` |
+| DHCP leases | `show ip dhcp binding`, `ipconfig /all` on Windows |
+| BGP neighbors and routes | `show ip bgp summary`, `show ip bgp 192.168.101.0` |
+| Default route and return policy | `show ip route 0.0.0.0`, `show ip prefix-list INTERNET-RETURN`, `show route-map INTERNET-RETURN` |
+| MPLS control and forwarding planes | `show mpls ldp neighbor`, `show mpls forwarding-table` |
+
 ## Authentication and management
 
-The supplied devices show `no aaa new-model`. The BGP neighbors and OSPF interfaces shown have no authentication keys configured. The routers disable inbound VTY transports and both HTTP management services. The switch snapshots enable HTTP and HTTPS and list SSH encryption algorithms. They do not show an explicit user database or AAA policy. The available configs contain no application login flow, issued tokens, or credential values.
-
-## Verification
-
-| Test | Source | Destination | Observed result |
-| --- | --- | --- | --- |
-| Customer B Windows client | Win8 · 192.168.101.21 | 8.8.8.8 | 4/4 replies, 25 ms average |
-| Customer A Windows client | Win15 · 192.168.2.21 | 8.8.8.8 | 4/4 replies, 25 ms average |
-| Router-to-router across sites | R4 · 192.168.101.1 | R5 · 192.168.2.1 | 5/5 replies, 10 ms average |
-| Unsourced router ping | R4 and R5 | 8.8.8.8 | 0/5 replies on each router |
-
-The Windows screenshots show VLAN 10 client addresses and gateways matching the DHCP configuration. Client DHCP lease records and VLAN 20 and 30 internet tests were unavailable. The router-to-router test preceded the router-on-a-stick change.
-
-## Troubleshooting notes
-
-- **Prefix-list replacement.** The IOS image rejected deletion using only the sequence number. Adding the corrected entry at sequence 15 and removing the complete original sequence 10 entry updated the policy.
-- **Return-route policy.** R3's captured `INTERNET-RETURN` list still references the old 192.168.1.0/24 prefix. The captured return lists also omit the VLAN 20 and 30 prefixes. Verify the intended policy and routes on R2 before claiming internet reachability for those VLANs.
-- **Ping source selection.** Source-specific pings from the customer LAN gateway IPs succeeded. Check the selected source, upstream return route, and NAT policy when an unsourced ping fails.
+The captured configurations show `no aaa new-model` and no BGP or OSPF authentication configured. The routers disable inbound VTY transport and HTTP(S) management. The switches enable HTTP and HTTPS and list SSH encryption algorithms. The switch snapshots show no explicit user database or AAA policy. There is no application credential or token exchange shown in this lab.
