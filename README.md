@@ -6,7 +6,7 @@ I built a Cisco IOS lab that connects two customer autonomous systems through a 
 
 **Verified outcome:** Windows clients on VLAN 10 at both sites reached `8.8.8.8` with **0% packet loss**. A separate router-to-router test verified IP reachability between the customer LAN gateways before the VLAN subinterfaces were deployed.
 
-[Topology](#topology) · [Device inventory](#device-and-software-inventory) · [Routing and packet flow](#routing-and-packet-flow) · [Configuration](#configuration-excerpts) · [Test results](#test-results) · [Troubleshooting](#troubleshooting)
+[Topology](#topology) · [Device inventory](#device-and-software-inventory) · [Routing and packet flow](#routing-and-packet-flow) · [Configurations](#device-configurations) · [Test results](#test-results) · [Troubleshooting](#troubleshooting)
 
 ## Topology
 
@@ -41,7 +41,7 @@ flowchart TD
 | Device | Platform | Role and connections |
 | --- | --- | --- |
 | R1 (PE1) | Cisco IOSv 15.9 | AS 500 provider edge. Gi0/0 to R2, Gi0/1 to R4, Loopback1 `1.1.1.1` for iBGP |
-| R2 (P) | Virtual router, image version unverified | Provider transit and internet edge. Gi0/0 to R1, Gi0/1 to R3, Gi0/2 to the Net cloud |
+| R2 (P) | Virtual router, Cisco IOSv 15.9 | Provider transit and internet edge. Gi0/0 to R1, Gi0/1 to R3, Gi0/2 to the Net cloud |
 | R3 (PE2) | Cisco IOSv 15.9 | AS 500 provider edge. Gi0/0 to R2, Gi0/1 to R5, Loopback1 `3.3.3.3` for iBGP |
 | R4 (CE1) | Cisco IOSv 15.9 | Customer B, AS 100. Gi0/0 to R1, Gi0/1 trunk to S6. Gateway and DHCP for VLANs 10, 20, and 30 |
 | R5 (CE2) | Cisco IOSv 15.9 | Customer A, AS 200. Gi0/0 to R3, Gi0/1 trunk to S7. Gateway and DHCP for VLANs 10, 20, and 30 |
@@ -78,9 +78,23 @@ R4 and R5 reserve `.1` through `.20` in each pool and distribute `8.8.8.8` and `
 
 1. **Address assignment.** A Windows client sends a DHCP Discover on its access port. The switch carries it over the VLAN trunk. The local router selects the pool using the receiving subinterface and completes the Discover, Offer, Request, and ACK exchange.
 2. **Site-to-site forwarding.** A client sends traffic for a remote site to its local gateway. The customer edge learns remote prefixes from its provider edge. R1 and R3 use OSPF Area 0 for loopback reachability and `next-hop-self` on their iBGP sessions so the receiving provider edge can resolve the BGP next hop through the core.
-3. **Internet egress and return.** R1 learned `0.0.0.0/0` via OSPF as an external type 2 route with next hop `11.1.1.2`. The provider edges configure `network 0.0.0.0` under BGP to originate a default when a matching route is present. The `INTERNET-RETURN` route map selects which customer prefixes are redistributed from BGP into OSPF for the return direction.
+3. **Internet egress and return.** R1 learned `0.0.0.0/0` via OSPF as an external type 2 route with next hop `11.1.1.2`. The provider edges configure `network 0.0.0.0` under BGP to originate a default when a matching route is present. The `INTERNET-RETURN` route map selects which customer prefixes are redistributed from BGP into OSPF for the return direction. R2 uses NAT overload on its DHCP-addressed Gi0/2 uplink. The NAT ACL includes all six customer VLAN subnets.
 
-## Configuration excerpts
+## Device configurations
+
+| Device | Role | Cisco IOS configuration |
+| --- | --- | --- |
+| R1 | Provider edge, AS 500 | [R1.cfg](configs/R1.cfg) |
+| R2 | Provider transit, internet uplink, and NAT overload | [R2.cfg](configs/R2.cfg) |
+| R3 | Provider edge, AS 500 | [R3.cfg](configs/R3.cfg) |
+| R4 | Customer B edge, AS 100 | [R4.cfg](configs/R4.cfg) |
+| R5 | Customer A edge, AS 200 | [R5.cfg](configs/R5.cfg) |
+| S6 | Customer B access switch | [S6.cfg](configs/S6.cfg) |
+| S7 | Customer A access switch | [S7.cfg](configs/S7.cfg) |
+
+These files capture the lab's interface, routing, switching, DHCP, NAT, and management settings. Console noise, vendor banners, and unrelated default lines were omitted where applicable. The snapshots preserve the R3 prefix-list mismatch and R2's LDP router ID reference to the unaddressed Loopback0. VLAN database output was unavailable for S6 and S7, so the switch files document the captured port assignments. Verify VLANs 10, 20, and 30 are present with `show vlan brief` when rebuilding the lab.
+
+### Configuration excerpts
 
 **R4 — VLAN 10 gateway and DHCP**
 
@@ -132,11 +146,11 @@ router ospf 1
 | Inter-site gateway ping before VLAN migration | R4 · `192.168.101.1` | R5 · `192.168.2.1` | **5/5 replies**, 10 ms average |
 | Unsourced router pings | R4 and R5 | `8.8.8.8` | **0/5 replies** on each router |
 
-The Windows `ipconfig` output shows the expected VLAN 10 addresses and gateways. DHCP lease records, post-migration inter-site client tests, and internet tests from VLANs 20 and 30 remain unverified. The captured R1 and R3 configs show `mpls ip` on their core-facing links. End-to-end LDP adjacency and label forwarding remain unverified.
+The Windows `ipconfig` output shows the expected VLAN 10 addresses and gateways. DHCP lease records, post-migration inter-site client tests, and internet tests from VLANs 20 and 30 remain unverified. The captured R1, R2, and R3 configs show `mpls ip` on the provider core links. End-to-end LDP adjacency and label forwarding remain unverified.
 
 ## Troubleshooting
 
-- **LAN-sourced pings succeeded while unsourced pings failed.** The tests used different source selection. Troubleshoot by comparing the selected source address against upstream return routes and NAT coverage. R2's configuration was unavailable, so the failure's exact cause is unconfirmed.
+- **LAN-sourced pings succeeded while unsourced pings failed.** The tests used different source selection. Troubleshoot by comparing the selected source address against upstream return routes and NAT coverage. R2's NAT ACL permits the six customer VLAN subnets. The router transit subnets are outside that ACL, which is consistent with the failed unsourced pings.
 - **The original prefix-list sequence was occupied.** IOS rejected removal by sequence number alone. I added the corrected entry at sequence 15, then removed sequence 10 by specifying the full original entry.
 - **The provider edge snapshots show a prefix mismatch.** R1's `INTERNET-RETURN` list includes `192.168.101.0/24`. R3's captured list still contains `192.168.1.0/24`. The captured lists also omit both sites' VLAN 20 and 30 prefixes. Check the effective return routes on R2 when validating those VLANs.
 
