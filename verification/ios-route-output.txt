@@ -7,7 +7,7 @@ Routing entry for 0.0.0.0/0, supernet
   Advertised by bgp 500
   Last update from 11.1.1.2 on GigabitEthernet0/0, 00:01:54 ago
   Routing Descriptor Blocks:
-  * 11.1.1.2, from 192.168.1.111, 00:01:54 ago, via GigabitEthernet0/0
+  * 11.1.1.2, from [uplink address redacted], 00:01:54 ago, via GigabitEthernet0/0
       Route metric is 1, traffic share count is 1
       Route tag 1
 
